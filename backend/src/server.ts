@@ -35,23 +35,44 @@ app.use((_req: Request, res: Response, next: NextFunction) => {
   next();
 });
 
-// Strict CORS configuration
+// Strict CORS configuration (always auto-allows same-origin requests)
 const allowedOrigins = (process.env.CORS_ORIGINS || 'http://localhost:3000,http://localhost:5173')
   .split(',')
-  .map((o) => o.trim())
+  .map((o) => o.trim().replace(/\/+$/, ''))
   .filter(Boolean);
 
-app.use(cors({
-  origin: (origin, callback) => {
-    // Allow non-browser / same-origin requests (no Origin header)
-    if (!origin) return callback(null, true);
-    if (!isProd || allowedOrigins.includes('*') || allowedOrigins.includes(origin)) {
-      return callback(null, true);
+const corsMiddleware = cors((req: Request, callback) => {
+  const origin = req.headers.origin;
+  if (!origin) {
+    return callback(null, { origin: true, credentials: true });
+  }
+
+  const normalizedOrigin = origin.replace(/\/+$/, '');
+  let isSameHost = false;
+  try {
+    const originHost = new URL(normalizedOrigin).host;
+    const reqHost = req.get('x-forwarded-host') || req.get('host');
+    if (reqHost && originHost === reqHost) {
+      isSameHost = true;
     }
-    return callback(new Error(`Origin ${origin} not allowed by CORS`));
-  },
-  credentials: true,
-}));
+  } catch {
+    isSameHost = false;
+  }
+
+  if (
+    !isProd ||
+    isSameHost ||
+    allowedOrigins.includes('*') ||
+    allowedOrigins.includes(normalizedOrigin)
+  ) {
+    return callback(null, { origin: true, credentials: true });
+  }
+
+  return callback(null, { origin: false });
+});
+
+app.use('/api', corsMiddleware);
+app.use('/uploads', corsMiddleware);
 
 // Simple in-memory rate limiter for auth endpoints (25 requests / 15 min per IP)
 const authHits = new Map<string, { count: number; resetAt: number }>();
@@ -115,11 +136,20 @@ app.use('/api', apiRoutes);
 // Serve built frontend bundle in production (or when SERVE_FRONTEND=true)
 const frontendDist = path.resolve(__dirname, '../../frontend/dist');
 if ((isProd || process.env.SERVE_FRONTEND === 'true') && fs.existsSync(frontendDist)) {
-  app.use(express.static(frontendDist));
+  app.use(
+    express.static(frontendDist, {
+      setHeaders: (res, filePath) => {
+        if (filePath.endsWith('index.html') || filePath.endsWith('service-worker.js')) {
+          res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate');
+        }
+      },
+    })
+  );
   app.get('*', (req, res, next) => {
-    if (req.path.startsWith('/api') || req.path.startsWith('/uploads')) {
+    if (req.path.startsWith('/api') || req.path.startsWith('/uploads') || req.path.startsWith('/assets/')) {
       return next();
     }
+    res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate');
     res.sendFile(path.join(frontendDist, 'index.html'));
   });
 }
