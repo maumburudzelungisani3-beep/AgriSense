@@ -1,0 +1,16 @@
+{
+  "short_name": "AgriSense",
+  "name": "AgriSense AI - Intelligent Farm Management Platform",
+  "icons": [
+    {
+      "src": "/favicon.ico",
+      "sizes": "64x64 32x32 24x24 16x16",
+      "type": "image/x-icon"
+    }
+  ],
+  "start_url": "/",
+  "background_color": "#0b2416",
+  "theme_color": "#25633e",
+  "display": "standalone",
+  "orientation": "portrait-primary"
+}
